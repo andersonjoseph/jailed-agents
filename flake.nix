@@ -12,6 +12,10 @@
     jail-nix.url = "sourcehut:~alexdavid/jail.nix";
     llm-agents.url = "github:numtide/llm-agents.nix";
     flake-utils.url = "github:numtide/flake-utils";
+    jailed-proxy = {
+      url = "github:andersonjoseph/jailed-proxy";
+      flake = false;
+    };
   };
 
   outputs =
@@ -20,6 +24,7 @@
       jail-nix,
       llm-agents,
       flake-utils,
+      jailed-proxy,
       ...
     }:
     flake-utils.lib.eachDefaultSystem (
@@ -55,6 +60,11 @@
           no-new-session
         ];
 
+        commonJailOptionsNoNetwork = with jail.combinators; [
+          time-zone
+          no-new-session
+        ];
+
         nixDaemonAccess = {
           readwriteDirs = [ "/nix/var/nix/daemon-socket" ];
           readonlyDirs = [ "/etc/nix/nix.conf" ];
@@ -69,6 +79,7 @@
         };
 
         browse-pkg = pkgs.callPackage ./packages/browse.nix { };
+        jailed-proxy-pkg = pkgs.callPackage ./packages/jailed-proxy.nix { src = jailed-proxy; };
 
         makeJailedAgent =
           {
@@ -86,11 +97,23 @@
             enableBrowse ? false,
             browsePkg ? browse-pkg,
             nixConfigDir ? null,
-            baseJailOptions ? commonJailOptions,
+            allowedDomains ? null,
+            allowedInternalDomains ? [ ],
+            baseJailOptions ? (
+              if allowedDomains == null && allowedInternalDomains == [ ] then
+                commonJailOptions
+              else
+                commonJailOptionsNoNetwork
+            ),
             basePackages ? commonPkgs,
             extraJailOptions ? [ ],
           }:
           let
+            proxyEnabled = allowedDomains != null || allowedInternalDomains != [ ];
+            proxyAllowlistEntries =
+              (if allowedDomains == null then [ ] else allowedDomains)
+              ++ map (entry: "internal ${entry}") allowedInternalDomains;
+
             # Resolved form of `nixConfigDir`: null, or { path, writable }.
             resolvedNixConfigDir =
               if nixConfigDir == null then
@@ -155,6 +178,60 @@
                     ++ (map try-fwd-env fwdEnv)
                     ++ (pkgs.lib.mapAttrsToList set-env env)
                     ++ gitWorktrees.perms
+                    ++ pkgs.lib.optionals proxyEnabled (
+                      let
+                        allowlist = pkgs.writeText "jailed-proxy-allowlist-${name}" (
+                          (pkgs.lib.concatStringsSep "\n" proxyAllowlistEntries) + "\n"
+                        );
+                      in
+                      with jail.combinators;
+                      [
+                        (add-pkg-deps [ pkgs.socat ])
+                        (runtime-deep-ro-bind "/etc/ssl")
+                        (add-runtime ''
+                          PROXY_DIR="$(${pkgs.coreutils}/bin/mktemp -d "''${XDG_RUNTIME_DIR:-''${TMPDIR:-/tmp}}/jailed-proxy.XXXXXX")"
+                          PROXY_SOCKET="$PROXY_DIR/proxy.sock"
+                          PROXY_LOG="$PROXY_DIR/proxy.log"
+                          ${pkgs.lib.getExe jailed-proxy-pkg} --allowlist-file ${pkgs.lib.escapeShellArg (toString allowlist)} --socket "$PROXY_SOCKET" >/dev/null 2>"$PROXY_LOG" &
+                          PROXY_PID=$!
+                          PROXY_READY=0
+                          for _ in {1..100}; do
+                            if ! kill -0 "$PROXY_PID" 2>/dev/null; then
+                              break
+                            fi
+                            if ${pkgs.gnugrep}/bin/grep -qE 'msg=ready|INFO ready' "$PROXY_LOG" 2>/dev/null; then
+                              PROXY_READY=1
+                              break
+                            fi
+                            ${pkgs.coreutils}/bin/sleep 0.05
+                          done
+                          if [ "$PROXY_READY" -ne 1 ]; then
+                            ${pkgs.coreutils}/bin/cat "$PROXY_LOG" >&2 || true
+                            exit 1
+                          fi
+                          RUNTIME_ARGS+=(--ro-bind "$PROXY_SOCKET" /tmp/.jailed-proxy.sock)
+                        '')
+                        (add-cleanup ''
+                          if [ -n "''${PROXY_PID:-}" ]; then
+                            kill "$PROXY_PID" 2>/dev/null || true
+                            wait "$PROXY_PID" 2>/dev/null || true
+                          fi
+                          if [ -n "''${PROXY_DIR:-}" ]; then
+                            ${pkgs.coreutils}/bin/rm -rf "$PROXY_DIR"
+                          fi
+                        '')
+                        (set-env "HTTP_PROXY" "http://127.0.0.1:3128")
+                        (set-env "HTTPS_PROXY" "http://127.0.0.1:3128")
+                        (set-env "http_proxy" "http://127.0.0.1:3128")
+                        (set-env "https_proxy" "http://127.0.0.1:3128")
+                        (set-env "NODE_USE_ENV_PROXY" "1")
+                        (wrap-entry (entry: ''
+                          ${pkgs.lib.getExe pkgs.socat} TCP-LISTEN:3128,bind=127.0.0.1,fork UNIX-CONNECT:/tmp/.jailed-proxy.sock >/dev/null 2>&1 &
+                          ${pkgs.coreutils}/bin/sleep 0.1
+                          exec ${entry}
+                        ''))
+                      ]
+                    )
                   )
                 );
               in
@@ -204,7 +281,14 @@
             enableBrowse ? false,
             browsePkg ? browse-pkg,
             nixConfigDir ? null,
-            baseJailOptions ? commonJailOptions,
+            allowedDomains ? null,
+            allowedInternalDomains ? [ ],
+            baseJailOptions ? (
+              if allowedDomains == null && allowedInternalDomains == [ ] then
+                commonJailOptions
+              else
+                commonJailOptionsNoNetwork
+            ),
             basePackages ? commonPkgs,
           }:
           makeJailedAgent {
@@ -214,6 +298,8 @@
             inherit
               name
               pkg
+              allowedDomains
+              allowedInternalDomains
               enableOpenUrls
               enableBrowse
               browsePkg
@@ -267,6 +353,7 @@
 
         packages = {
           browse = browse-pkg;
+          jailed-proxy = jailed-proxy-pkg;
           jailed-claude-code = agents.makeJailedClaudeCode { };
           jailed-codex = agents.makeJailedCodex { };
           jailed-crush = agents.makeJailedCrush { };
