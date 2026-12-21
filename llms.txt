@@ -32,7 +32,7 @@ It is built on [jail.nix](https://alexdav.id/projects/jail-nix/) and `bubblewrap
 - **Pre-configured agents**: ready-to-use jails for popular agents like `crush`, `opencode`, and `pi`.
 - **Custom agent builder**: build a secure jail for any agent with `makeJailedAgent`.
 - **Declarative tooling**: you define which commands, packages, and directories the agent can access.
-- **Optional host allowlisting**: set `allowedDomains` or `allowedInternalDomains` to remove direct network access and route permitted CONNECT traffic through a per-launch proxy.
+- **Optional host allowlisting (experimental)**: set `allowedDomains` or `allowedInternalDomains` to remove direct network access and route permitted CONNECT traffic through a per-launch proxy. Options and behavior may change in future releases; feedback is welcome.
 - **Seamless Nix integration**: works with your existing Nix flakes setup.
 
 ## Documentation
@@ -200,7 +200,9 @@ Copy environment variables from the host shell into the jail:
 
 Do not forward secrets. Variables that are unset in the host shell are skipped.
 
-## Restrict network access
+## Restrict network access (experimental)
+
+> **Experimental:** The network allowlist proxy is opt-in and under active development. Its options, allowlist syntax, and runtime behavior may change in future releases. Feedback is welcome — please open an issue.
 
 Use `allowedDomains` and `allowedInternalDomains` to remove direct network access and allow only listed hosts through the per-launch CONNECT proxy:
 
@@ -548,6 +550,9 @@ makeJailedAgent {
 - **`enableOpenUrls`**: When `true`, adds the `openUrls` permission: `xdg-utils` in the jail plus a relay that opens `http(s)://` URLs on the host. Defaults to `false`. See [Integrations](https://github.com/andersonjoseph/jailed-agents/wiki/Integrations).
 - **`enableBrowse`**: When `true`, adds the `browse` CLI and mounts `~/.local/share/browse` and `~/.local/state/browse` read-write, so the agent can run the browse MCP server against your real browser. Defaults to `false`. See [Integrations](https://github.com/andersonjoseph/jailed-agents/wiki/Integrations).
 - **`browsePkg`**: The package `enableBrowse` adds. Defaults to the vendored `browse` package from `packages.${system}.browse`; pass your own build to override it. No effect unless `enableBrowse` is `true`.
+
+> **Experimental:** The network allowlist proxy is opt-in and under active development. Its options, allowlist syntax, and runtime behavior may change in future releases. Feedback is welcome — please open an issue.
+
 - **`allowedDomains`**: Opt-in host allowlist for network access. Defaults to `null`, which keeps the normal shared-network jail. When set, the jail has no direct route or DNS and runs a private per-launch CONNECT proxy configured with these entries. Each entry is an exact hostname (`github.com`) or a leading-dot suffix (`.github.com`, which matches subdomains only and not `github.com`). IP literals are refused. There is no shared default list; `allowedDomains = []` enables the proxy with no public hosts.
 - **`allowedInternalDomains`**: List of hosts that may resolve to non-public addresses (loopback or private/LAN), written to the allowlist file as `internal <host>` entries. Defaults to `[]`. Entries use the same exact-hostname and leading-dot-suffix forms. There is no port restriction: every port on a matched host is reachable. Internal access must be explicit. Setting this option enables the proxy even when `allowedDomains` is `null`.
 - **`baseJailOptions`**: Overrides the default set of jail options. Defaults to `commonJailOptions`, or `commonJailOptionsNoNetwork` when `allowedDomains` is non-null or `allowedInternalDomains` is non-empty.
