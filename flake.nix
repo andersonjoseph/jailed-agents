@@ -12,6 +12,10 @@
     jail-nix.url = "sourcehut:~alexdavid/jail.nix";
     llm-agents.url = "github:numtide/llm-agents.nix";
     flake-utils.url = "github:numtide/flake-utils";
+    jailed-proxy = {
+      url = "github:andersonjoseph/jailed-proxy";
+      flake = false;
+    };
   };
 
   outputs =
@@ -20,6 +24,7 @@
       jail-nix,
       llm-agents,
       flake-utils,
+      jailed-proxy,
       ...
     }:
     flake-utils.lib.eachDefaultSystem (
@@ -55,6 +60,11 @@
           no-new-session
         ];
 
+        commonJailOptionsNoNetwork = with jail.combinators; [
+          time-zone
+          no-new-session
+        ];
+
         nixDaemonAccess = {
           readwriteDirs = [ "/nix/var/nix/daemon-socket" ];
           readonlyDirs = [ "/etc/nix/nix.conf" ];
@@ -69,6 +79,7 @@
         };
 
         browse-pkg = pkgs.callPackage ./packages/browse.nix { };
+        jailed-proxy-pkg = pkgs.callPackage ./packages/jailed-proxy.nix { src = jailed-proxy; };
 
         makeJailedAgent =
           {
@@ -86,11 +97,31 @@
             enableBrowse ? false,
             browsePkg ? browse-pkg,
             nixConfigDir ? null,
-            baseJailOptions ? commonJailOptions,
+            allowedDomains ? null,
+            allowedInternalDomains ? [ ],
+            baseJailOptions ? null,
             basePackages ? commonPkgs,
             extraJailOptions ? [ ],
           }:
           let
+            proxy = import ./lib/proxy.nix {
+              inherit
+                pkgs
+                jail
+                name
+                jailed-proxy-pkg
+                allowedDomains
+                allowedInternalDomains
+                ;
+            };
+            resolvedBaseJailOptions =
+              if baseJailOptions != null then
+                baseJailOptions
+              else if proxy.enabled then
+                commonJailOptionsNoNetwork
+              else
+                commonJailOptions;
+
             # Resolved form of `nixConfigDir`: null, or { path, writable }.
             resolvedNixConfigDir =
               if nixConfigDir == null then
@@ -143,7 +174,7 @@
                 jailed = jail name pkg' (
                   with jail.combinators;
                   (
-                    baseJailOptions
+                    resolvedBaseJailOptions
                     ++ pkgs.lib.optionals enableOpenUrls [ openUrls ]
                     ++ extraJailOptions
                     ++ (map (p: readonly (noescape p)) readonlyDirs)
@@ -155,6 +186,7 @@
                     ++ (map try-fwd-env fwdEnv)
                     ++ (pkgs.lib.mapAttrsToList set-env env)
                     ++ gitWorktrees.perms
+                    ++ proxy.perms
                   )
                 );
               in
@@ -204,7 +236,9 @@
             enableBrowse ? false,
             browsePkg ? browse-pkg,
             nixConfigDir ? null,
-            baseJailOptions ? commonJailOptions,
+            allowedDomains ? null,
+            allowedInternalDomains ? [ ],
+            baseJailOptions ? null,
             basePackages ? commonPkgs,
           }:
           makeJailedAgent {
@@ -214,6 +248,8 @@
             inherit
               name
               pkg
+              allowedDomains
+              allowedInternalDomains
               enableOpenUrls
               enableBrowse
               browsePkg
@@ -267,6 +303,7 @@
 
         packages = {
           browse = browse-pkg;
+          jailed-proxy = jailed-proxy-pkg;
           jailed-claude-code = agents.makeJailedClaudeCode { };
           jailed-codex = agents.makeJailedCodex { };
           jailed-crush = agents.makeJailedCrush { };

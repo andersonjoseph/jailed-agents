@@ -142,6 +142,31 @@
           enableBrowse = true;
           browsePkg = pkgs.writeShellScriptBin "browse" "echo custom-browse";
         };
+
+        proxy-test = jailed-agents.lib.${system}.makeJailedAgent {
+          name = "proxy-test";
+          pkg = pkgs.bashInteractive;
+          configPaths = [ ];
+          allowedDomains = [ "github.com" ];
+        };
+
+        proxy-internal-test = jailed-agents.lib.${system}.makeJailedAgent {
+          name = "proxy-internal-test";
+          pkg = pkgs.bashInteractive;
+          configPaths = [ ];
+          allowedInternalDomains = [ "localhost" ];
+        };
+
+        proxy-local-fixture =
+          let
+            response = pkgs.writeShellScriptBin "proxy-local-response" ''
+              printf 'HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nfixture'
+            '';
+          in
+          pkgs.writeShellScriptBin "proxy-local-fixture" ''
+            exec ${pkgs.lib.getExe pkgs.socat} TCP-LISTEN:18080,bind=127.0.0.1,reuseaddr,fork \
+              EXEC:${pkgs.lib.getExe response}
+          '';
       };
     };
 }
