@@ -50,6 +50,7 @@ For a custom devShell setup, see [Getting Started](https://github.com/andersonjo
 | `opencode`   | `makeJailedOpencode`   | `jailed-opencode`   |
 | `opencode2`  | `makeJailedOpencode2`  | `jailed-opencode2`  |
 | `pi`         | `makeJailedPi`         | `jailed-pi`         |
+| `vibe`       | `makeJailedVibe`       | `jailed-vibe`       |
 
 These builders come with sensible defaults and include the necessary config paths for the agent to function correctly out of the box.
 

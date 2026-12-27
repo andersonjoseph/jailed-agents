@@ -258,6 +258,7 @@
             makeJailedOpencode
             makeJailedOpencode2
             makeJailedPi
+            makeJailedVibe
             ;
 
           internals = {
@@ -276,6 +277,7 @@
           jailed-opencode = agents.makeJailedOpencode { };
           jailed-opencode2 = agents.makeJailedOpencode2 { };
           jailed-pi = agents.makeJailedPi { };
+          jailed-vibe = agents.makeJailedVibe { };
         };
 
         formatter = pkgs.nixfmt;

@@ -49,4 +49,7 @@
   makeJailedPi = import ./pi.nix {
     inherit makePreconfiguredAgent llm-agents system;
   };
+  makeJailedVibe = import ./vibe.nix {
+    inherit makePreconfiguredAgent llm-agents system;
+  };
 }
