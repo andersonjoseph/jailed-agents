@@ -14,6 +14,7 @@ Secure Nix sandbox for LLM agents. Run AI coding agents in isolated environments
 - **Pre-configured Agents**: Ready-to-use jails for popular agents like `crush`, `opencode`, and `pi`.
 - **Custom Agent Builder**: Easily create secure jails for any agent with the `makeJailedAgent` function.
 - **Declarative Tooling**: Explicitly define which commands, packages, and directories the agent can access.
+- **Optional Host Allowlisting (experimental)**: Set `allowedDomains` or `allowedInternalDomains` to remove direct network access and route permitted CONNECT traffic through a per-launch proxy. Options and behavior may change in future releases; feedback is welcome.
 - **Seamless Nix Integration**: Works perfectly with your existing Nix Flakes setup.
 - **Optional Browser Access**: `enableBrowse = true` lets agents use your real browser through [browse](https://opencode.ai/product/browse).
 

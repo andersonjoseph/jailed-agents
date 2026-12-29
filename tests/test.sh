@@ -487,6 +487,113 @@ fi
 
 rm -rf "$WT_ROOT" "$WT_CREATE_DIR"
 
+# --- Test allowlist proxy ---
+echo "----------------------------------------"
+echo "Testing allowlist proxy..."
+
+PROXY_FIXTURE_PID=""
+cleanup_proxy_fixture() {
+  if [ -n "$PROXY_FIXTURE_PID" ]; then
+    kill "$PROXY_FIXTURE_PID" 2>/dev/null || true
+    wait "$PROXY_FIXTURE_PID" 2>/dev/null || true
+    PROXY_FIXTURE_PID=""
+  fi
+}
+trap cleanup_proxy_fixture EXIT
+
+if ! nix build --accept-flake-config --out-link result-proxy "./tests#proxy-test" \
+  || ! nix build --accept-flake-config --out-link result-proxy-internal "./tests#proxy-internal-test"; then
+  echo "ERROR: Failed to build proxy test packages."
+  ((fail++)) || true
+else
+  FIXTURE_BIN="$(nix build --accept-flake-config --no-link --print-out-paths "./tests#proxy-local-fixture")/bin/proxy-local-fixture"
+  "$FIXTURE_BIN" >/dev/null 2>&1 &
+  PROXY_FIXTURE_PID=$!
+  for _ in {1..50}; do
+    if curl -fsS --max-time 1 http://127.0.0.1:18080/ >/dev/null 2>&1; then
+      break
+    fi
+    sleep 0.1
+  done
+  PROXY_RUNTIME_DIR="$(mktemp -d)"
+
+  if XDG_RUNTIME_DIR="$PROXY_RUNTIME_DIR" ./result-proxy/bin/proxy-test -c \
+    'env -u NO_PROXY -u no_proxy curl -fsS --max-time 15 https://github.com/ -o /dev/null'; then
+    echo "SUCCESS: allowed public host reaches the network through the proxy"
+    ((pass++)) || true
+  else
+    echo "ERROR: allowed public host did not reach the network through the proxy"
+    ((fail++)) || true
+  fi
+
+  if out=$(XDG_RUNTIME_DIR="$PROXY_RUNTIME_DIR" ./result-proxy/bin/proxy-test -c \
+    'env -u NO_PROXY -u no_proxy curl -sS --max-time 10 https://example.com/ -o /dev/null' 2>&1); then
+    echo "ERROR: non-allowed host was not denied by the proxy"
+    ((fail++)) || true
+  elif printf '%s' "$out" | grep -q '403'; then
+    echo "SUCCESS: non-allowed host is denied with 403 by the proxy"
+    ((pass++)) || true
+  else
+    echo "ERROR: non-allowed host failed without a proxy 403: $out"
+    ((fail++)) || true
+  fi
+
+  if XDG_RUNTIME_DIR="$PROXY_RUNTIME_DIR" ./result-proxy/bin/proxy-test -c \
+    'env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy curl --noproxy "*" -sS --max-time 5 https://example.com/ -o /dev/null' >/dev/null 2>&1; then
+    echo "ERROR: direct network connection succeeded without the proxy"
+    ((fail++)) || true
+  else
+    echo "SUCCESS: direct network connection fails without the proxy"
+    ((pass++)) || true
+  fi
+
+  if out=$(XDG_RUNTIME_DIR="$PROXY_RUNTIME_DIR" ./result-proxy/bin/proxy-test -c \
+    'env -u NO_PROXY -u no_proxy curl -sS --max-time 10 --proxytunnel http://localhost:18080/' 2>&1); then
+    echo "ERROR: localhost was allowed without an internal allowlist entry"
+    ((fail++)) || true
+  elif printf '%s' "$out" | grep -q '403'; then
+    echo "SUCCESS: localhost is denied without an internal allowlist entry"
+    ((pass++)) || true
+  else
+    echo "ERROR: localhost was not denied with 403 without an internal entry: $out"
+    ((fail++)) || true
+  fi
+
+  internal_fixture_out=$(XDG_RUNTIME_DIR="$PROXY_RUNTIME_DIR" ./result-proxy-internal/bin/proxy-internal-test -c \
+    'env -u NO_PROXY -u no_proxy curl -fsS --max-time 10 --proxytunnel http://localhost:18080/' 2>/dev/null || true)
+  if [ "$internal_fixture_out" = "fixture" ]; then
+    echo "SUCCESS: internal-only proxy config reaches the loopback fixture"
+    ((pass++)) || true
+  else
+    echo "ERROR: internal-only proxy config did not reach the loopback fixture (got '$internal_fixture_out')"
+    ((fail++)) || true
+  fi
+
+  if out=$(XDG_RUNTIME_DIR="$PROXY_RUNTIME_DIR" ./result-proxy-internal/bin/proxy-internal-test -c \
+    'env -u NO_PROXY -u no_proxy curl -sS --max-time 10 https://example.com/ -o /dev/null' 2>&1); then
+    echo "ERROR: internal-only proxy config allowed a public host"
+    ((fail++)) || true
+  elif printf '%s' "$out" | grep -q '403'; then
+    echo "SUCCESS: internal-only proxy config denies public hosts"
+    ((pass++)) || true
+  else
+    echo "ERROR: internal-only proxy config did not return 403 for a public host: $out"
+    ((fail++)) || true
+  fi
+
+  leftover="$(find "$PROXY_RUNTIME_DIR" -mindepth 1 -maxdepth 1 -name 'jailed-proxy.*' 2>/dev/null || true)"
+  if [ -z "$leftover" ]; then
+    echo "SUCCESS: proxy temp directories are cleaned up after exit"
+    ((pass++)) || true
+  else
+    echo "ERROR: leftover proxy temp directories: $leftover"
+    ((fail++)) || true
+  fi
+
+  rm -rf "$PROXY_RUNTIME_DIR"
+  cleanup_proxy_fixture
+fi
+
 # --- Summary ---
 echo "----------------------------------------"
 echo "Results: $pass passed, $fail failed"

@@ -32,6 +32,7 @@ It is built on [jail.nix](https://alexdav.id/projects/jail-nix/) and `bubblewrap
 - **Pre-configured agents**: ready-to-use jails for popular agents like `crush`, `opencode`, and `pi`.
 - **Custom agent builder**: build a secure jail for any agent with `makeJailedAgent`.
 - **Declarative tooling**: you define which commands, packages, and directories the agent can access.
+- **Optional host allowlisting (experimental)**: set `allowedDomains` or `allowedInternalDomains` to remove direct network access and route permitted CONNECT traffic through a per-launch proxy. Options and behavior may change in future releases; feedback is welcome.
 - **Seamless Nix integration**: works with your existing Nix flakes setup.
 
 ## Documentation
@@ -198,6 +199,21 @@ Copy environment variables from the host shell into the jail:
 ```
 
 Do not forward secrets. Variables that are unset in the host shell are skipped.
+
+## Restrict network access (experimental)
+
+> **Experimental:** The network allowlist proxy is opt-in and under active development. Its options, allowlist syntax, and runtime behavior may change in future releases. Feedback is welcome — please open an issue.
+
+Use `allowedDomains` and `allowedInternalDomains` to remove direct network access and allow only listed hosts through the per-launch CONNECT proxy:
+
+```nix
+(jailed-agents.lib.${system}.makeJailedOpencode {
+  allowedDomains = [ "github.com" ".githubusercontent.com" ];
+  allowedInternalDomains = [ "localhost" ];
+})
+```
+
+Public entries are exact hostnames or leading-dot subdomains; `allowedInternalDomains` entries use the `internal <host>` ACL and may resolve to loopback or private/LAN addresses, with no port restriction. See [API Reference](https://github.com/andersonjoseph/jailed-agents/wiki/API-Reference) for details, including CONNECT-only behavior and proxy environment variables.
 
 ## Create a custom agent
 
@@ -471,7 +487,14 @@ makeJailed<AgentName> {
   enableNix ? false,
   enableGitWorktrees ? {},
   nixConfigDir ? null,
-  baseJailOptions ? commonJailOptions,
+  allowedDomains ? null,
+  allowedInternalDomains ? [],
+  baseJailOptions ? (
+    if allowedDomains == null && allowedInternalDomains == [] then
+      commonJailOptions
+    else
+      commonJailOptionsNoNetwork
+  ),
   basePackages ? commonPkgs
 }
 ```
@@ -495,7 +518,14 @@ makeJailedAgent {
   enableNix ? false,
   enableGitWorktrees ? {},
   nixConfigDir ? null,
-  baseJailOptions ? commonJailOptions,
+  allowedDomains ? null,
+  allowedInternalDomains ? [],
+  baseJailOptions ? (
+    if allowedDomains == null && allowedInternalDomains == [] then
+      commonJailOptions
+    else
+      commonJailOptionsNoNetwork
+  ),
   basePackages ? commonPkgs
 }
 ```
@@ -520,8 +550,26 @@ makeJailedAgent {
 - **`enableOpenUrls`**: When `true`, adds the `openUrls` permission: `xdg-utils` in the jail plus a relay that opens `http(s)://` URLs on the host. Defaults to `false`. See [Integrations](https://github.com/andersonjoseph/jailed-agents/wiki/Integrations).
 - **`enableBrowse`**: When `true`, adds the `browse` CLI and mounts `~/.local/share/browse` and `~/.local/state/browse` read-write, so the agent can run the browse MCP server against your real browser. Defaults to `false`. See [Integrations](https://github.com/andersonjoseph/jailed-agents/wiki/Integrations).
 - **`browsePkg`**: The package `enableBrowse` adds. Defaults to the vendored `browse` package from `packages.${system}.browse`; pass your own build to override it. No effect unless `enableBrowse` is `true`.
-- **`baseJailOptions`**: Overrides the default set of jail options.
+
+> **Experimental:** The network allowlist proxy is opt-in and under active development. Its options, allowlist syntax, and runtime behavior may change in future releases. Feedback is welcome — please open an issue.
+
+- **`allowedDomains`**: Opt-in host allowlist for network access. Defaults to `null`, which keeps the normal shared-network jail. When set, the jail has no direct route or DNS and runs a private per-launch CONNECT proxy configured with these entries. Each entry is an exact hostname (`github.com`) or a leading-dot suffix (`.github.com`, which matches subdomains only and not `github.com`). IP literals are refused. There is no shared default list; `allowedDomains = []` enables the proxy with no public hosts.
+- **`allowedInternalDomains`**: List of hosts that may resolve to non-public addresses (loopback or private/LAN), written to the allowlist file as `internal <host>` entries. Defaults to `[]`. Entries use the same exact-hostname and leading-dot-suffix forms. There is no port restriction: every port on a matched host is reachable. Internal access must be explicit. Setting this option enables the proxy even when `allowedDomains` is `null`.
+- **`baseJailOptions`**: Overrides the default set of jail options. Defaults to `commonJailOptions`, or `commonJailOptionsNoNetwork` when `allowedDomains` is non-null or `allowedInternalDomains` is non-empty.
 - **`basePackages`**: Overrides the default set of base packages.
+
+When the proxy is enabled, it is injected through `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, and `https_proxy` (pointing at `http://127.0.0.1:3128`) plus `NODE_USE_ENV_PROXY=1`. Clients must honor those variables and use CONNECT; plain HTTP forwarding is not provided.
+
+Example:
+
+```nix
+(jailed-agents.lib.${system}.makeJailedOpencode {
+  allowedDomains = [ "github.com" ".githubusercontent.com" ];
+  allowedInternalDomains = [ "localhost" ];
+})
+```
+
+This removes direct network access and routes permitted CONNECT destinations through the per-launch proxy.
 
 ## Packages
 
@@ -530,7 +578,7 @@ makeJailedAgent {
 ## What is included by default
 
 - **Common packages**: All agents include `bash`, `curl`, `wget`, `jq`, `git`, `ripgrep`, `gnugrep`, `gawk`, `ps`, `findutils`, `gzip`, `unzip`, `gnutar`, and `diffutils`.
-- **Common jail options**: All jails include network access, system timezone propagation, prevention of new session creation, and mounting of the current working directory.
+- **Common jail options**: All jails include network access, system timezone propagation, prevention of new session creation, and mounting of the current working directory. When `allowedDomains` or `allowedInternalDomains` enables the proxy, direct network access is replaced by the per-launch CONNECT proxy.
 
 ## Agent-specific extras
 

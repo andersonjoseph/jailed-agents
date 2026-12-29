@@ -83,6 +83,22 @@
         "type": "sourcehut"
       }
     },
+    "jailed-proxy": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797871558,
+        "narHash": "sha256-pbC0YwzGaJX7tG/wIFYcYPRfWgw1LYEEo6yKwsJppkw=",
+        "owner": "andersonjoseph",
+        "repo": "jailed-proxy",
+        "rev": "aa01b36ac77965521a5d6d18116bcf1e88245d14",
+        "type": "github"
+      },
+      "original": {
+        "owner": "andersonjoseph",
+        "repo": "jailed-proxy",
+        "type": "github"
+      }
+    },
     "llm-agents": {
       "inputs": {
         "bun2nix": "bun2nix",
@@ -122,11 +138,11 @@
     },
     "nixpkgs_2": {
       "locked": {
-        "lastModified": 1792502884,
-        "narHash": "sha256-IoNisKcGbUjdd45qCqywGMCYmZ5EnkxezvLII0FWwNA=",
+        "lastModified": 1797460341,
+        "narHash": "sha256-NxW4dvb9hbBje56jymYsBWiG0ychvcbDJknuLDnO7zE=",
         "owner": "NixOS",
         "repo": "nixpkgs",
-        "rev": "02c087f3fe673c9e317f206a627cb6b910336dbe",
+        "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
         "type": "github"
       },
       "original": {
@@ -140,6 +156,7 @@
       "inputs": {
         "flake-utils": "flake-utils",
         "jail-nix": "jail-nix",
+        "jailed-proxy": "jailed-proxy",
         "llm-agents": "llm-agents",
         "nixpkgs": "nixpkgs_2"
       }
