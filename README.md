@@ -41,6 +41,7 @@ For a custom devShell setup, see [Getting Started](https://github.com/andersonjo
 
 | Agent        | Builder Function       | Default Command     |
 | ------------ | ---------------------- | ------------------- |
+| `antigravity-cli` | `makeJailedAntigravityCli` | `jailed-antigravity-cli` |
 | `claude-code`| `makeJailedClaudeCode` | `jailed-claude-code`|
 | `codex`      | `makeJailedCodex`      | `jailed-codex`      |
 | `crush`      | `makeJailedCrush`      | `jailed-crush`      |

@@ -142,6 +142,15 @@
           enableBrowse = true;
           browsePkg = pkgs.writeShellScriptBin "browse" "echo custom-browse";
         };
+
+        antigravity-cli-test = jailed-agents.lib.${system}.makeJailedAntigravityCli {
+          name = "antigravity-cli-test";
+          pkg = pkgs.bashInteractive;
+          geminiDir = "/tmp/jailed-agents-antigravity-cli-test";
+          extraJailOptions = [
+            (jailed-agents.lib.${system}.internals.jail.combinators.set-env "ANTIGRAVITY_EXTRA_OPT" "ok")
+          ];
+        };
       };
     };
 }

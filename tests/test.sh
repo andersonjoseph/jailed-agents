@@ -5,6 +5,7 @@ cd "$(dirname "$0")/.."
 
 # Agents to build and smoke-test
 packages=(
+  jailed-antigravity-cli
   jailed-crush
   jailed-goose
   jailed-opencode
@@ -325,6 +326,65 @@ else
     ((fail++)) || true
   fi
 fi
+
+# --- Test makeJailedAntigravityCli (geminiDir, settings.json seeding, extraJailOptions) ---
+echo "----------------------------------------"
+echo "Testing makeJailedAntigravityCli..."
+
+AGY_DIR="/tmp/jailed-agents-antigravity-cli-test"
+rm -rf "$AGY_DIR"
+
+if ! nix build --accept-flake-config "./tests#antigravity-cli-test"; then
+  echo "ERROR: Failed to build antigravity-cli-test."
+  ((fail++)) || true
+else
+  # First run seeds settings.json, binds geminiDir to ~/.gemini, and applies extraJailOptions
+  seeded=$(./result/bin/antigravity-cli-test -c 'cat ~/.gemini/antigravity-cli/settings.json' 2>/dev/null || true)
+  extra_opt=$(./result/bin/antigravity-cli-test -c 'echo "$ANTIGRAVITY_EXTRA_OPT"' 2>/dev/null || true)
+  if printf '%s' "$seeded" | grep -q 'read_file(/nix/store)' && [ "$extra_opt" = "ok" ]; then
+    echo "SUCCESS: makeJailedAntigravityCli seeds settings.json, mounts geminiDir, and composes extraJailOptions"
+    ((pass++)) || true
+  else
+    echo "ERROR: makeJailedAntigravityCli misbehaved (seeded='$seeded', extra_opt='$extra_opt')"
+    ((fail++)) || true
+  fi
+
+  # Writes inside ~/.gemini/config land in geminiDir/config
+  ./result/bin/antigravity-cli-test -c 'echo sentinel > ~/.gemini/config/test-marker' 2>/dev/null || true
+  if [ "$(cat "$AGY_DIR/config/test-marker" 2>/dev/null || true)" = "sentinel" ]; then
+    echo "SUCCESS: ~/.gemini/config maps to geminiDir/config"
+    ((pass++)) || true
+  else
+    echo "ERROR: ~/.gemini/config did not map to geminiDir/config"
+    ((fail++)) || true
+  fi
+
+  # Existing settings.json must not be overwritten on subsequent runs
+  echo '{"custom":true}' > "$AGY_DIR/antigravity-cli/settings.json"
+  after=$(./result/bin/antigravity-cli-test -c 'cat ~/.gemini/antigravity-cli/settings.json' 2>/dev/null || true)
+  if [ "$after" = '{"custom":true}' ]; then
+    echo "SUCCESS: existing settings.json is preserved across runs"
+    ((pass++)) || true
+  else
+    echo "ERROR: existing settings.json was overwritten (got '$after')"
+    ((fail++)) || true
+  fi
+
+  # Dangling symlink at settings.json must not be clobbered
+  rm -f "$AGY_DIR/antigravity-cli/settings.json"
+  ln -s /nonexistent/settings.json "$AGY_DIR/antigravity-cli/settings.json"
+  ./result/bin/antigravity-cli-test -c 'true' 2>/dev/null || true
+  if [ -L "$AGY_DIR/antigravity-cli/settings.json" ] \
+    && [ "$(readlink "$AGY_DIR/antigravity-cli/settings.json")" = "/nonexistent/settings.json" ]; then
+    echo "SUCCESS: dangling settings.json symlink is not clobbered"
+    ((pass++)) || true
+  else
+    echo "ERROR: dangling settings.json symlink was clobbered"
+    ((fail++)) || true
+  fi
+fi
+
+rm -rf "$AGY_DIR"
 
 # --- Preconfigured builders must accept extraJailOptions (README example) ---
 echo "----------------------------------------"
