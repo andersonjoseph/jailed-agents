@@ -6,6 +6,15 @@
   jail,
 }:
 {
+  makeJailedAntigravityCli = import ./antigravity-cli.nix {
+    inherit
+      makePreconfiguredAgent
+      llm-agents
+      pkgs
+      system
+      jail
+      ;
+  };
   makeJailedClaudeCode = import ./claude-code.nix {
     inherit makePreconfiguredAgent llm-agents system;
   };

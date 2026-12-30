@@ -249,6 +249,7 @@
 
           inherit makeJailedAgent;
           inherit (agents)
+            makeJailedAntigravityCli
             makeJailedClaudeCode
             makeJailedCodex
             makeJailedCrush
@@ -268,6 +269,7 @@
 
         packages = {
           browse = browse-pkg;
+          jailed-antigravity-cli = agents.makeJailedAntigravityCli { };
           jailed-claude-code = agents.makeJailedClaudeCode { };
           jailed-codex = agents.makeJailedCodex { };
           jailed-crush = agents.makeJailedCrush { };
